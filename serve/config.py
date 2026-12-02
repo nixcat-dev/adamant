@@ -379,7 +379,7 @@ SAMPLING_KEYS = {
     "repetition_penalty": (float, lambda v: _num(v) and v > 0, "a number > 0 (1 = off)"),
     "penalty_last_n": (int, lambda v: _whole(v) and 0 <= v <= PENALTY_WINDOW_MAX,
                        f"an integer 0..{PENALTY_WINDOW_MAX} (the engine's penalty window)"),
-    "seed": (int, lambda v: _whole(v) and -2 ** 63 <= v < 2 ** 64, "an integer"),
+    "seed": (int, lambda v: isinstance(v, (int, float)) and -2 ** 63 <= v < 2 ** 64 and _whole(v), "an integer"),
 }
 
 
@@ -426,7 +426,7 @@ def sampling_option(key: str):
 
     def parse(text: str):
         try:
-            value = float(text)
+            value = int(text) if key == "seed" else float(text)
         except ValueError:
             raise argparse.ArgumentTypeError(f"expected {expected}, not {text!r}") from None
         if not ok(value):
