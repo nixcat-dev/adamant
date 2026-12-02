@@ -35,12 +35,48 @@ namespace cpu = basalt::kernels::cpu;
 
 constexpr int kWidth = 2560, kFF = 640;
 
+static bool single_worker_idle() {
+    cpu::ExpertPool pool(1);
+    using Clock = std::chrono::steady_clock;
+    struct Idle {
+        std::atomic<int> runs{0};
+        bool block = false;
+    } idle;
+    const auto run = [](void* ctx, int worker, int workers, const std::atomic<bool>& stop) {
+        auto& idle = *static_cast<Idle*>(ctx);
+        idle.runs.fetch_add(worker == 0 && workers == 1 ? 1 : 100);
+        while (idle.block && !stop.load(std::memory_order_acquire)) std::this_thread::yield();
+    };
+    pool.idle_start(run, &idle);
+    if (pool.idle_wait_until(Clock::now()) || idle.runs.load() != 0) return false;
+
+    pool.idle_start(run, &idle, /*allow_single_worker=*/true);
+    const bool finished = pool.idle_wait_until(Clock::now() + std::chrono::seconds(2));
+    pool.idle_stop();
+    if (!finished || idle.runs.load() != 1) return false;
+
+    idle.block = true;
+    pool.idle_start(run, &idle, /*allow_single_worker=*/true);
+    const bool timed_out = !pool.idle_wait_until(Clock::now() + std::chrono::milliseconds(20));
+    pool.idle_stop();
+
+    idle.block = false;
+    pool.idle_start(run, &idle, /*allow_single_worker=*/true);
+    const bool resumed = pool.idle_wait_until(Clock::now() + std::chrono::seconds(2));
+    pool.idle_stop();
+    return timed_out && resumed && idle.runs.load() >= 2 && idle.runs.load() <= 3;
+}
+
 int main(int argc, char** argv) {
     const double seconds = argc > 1 ? std::atof(argv[1]) : 20.0;
     const int workers = argc > 2 ? std::atoi(argv[2]) : (int) cpu::physical_cores(true).size();
     if (!cpu::cpu_avx2_ok()) {
         std::printf("CPU lacks AVX2: pool_stress SKIPPED\n");
         return 0;
+    }
+    if (!single_worker_idle()) {
+        std::printf("pool_stress: single-worker idle batch failed\n");
+        return 1;
     }
     constexpr int NJ = 4;
     std::vector<float> out((size_t) NJ * kWidth);

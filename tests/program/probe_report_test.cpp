@@ -65,6 +65,11 @@ int main() {
     CHECK(r.gpus.size() == 2 && r.gpus[0].name == "5090" && r.gpus[1].name == "5060 Ti");
     CHECK(r.gpus[0].mem_gbps == 1542 && r.gpus[1].mem_gbps == 390);
     CHECK(r.pcie_gbps == 28.9 && r.ram_gbps == 56.4);
+    CHECK(parse_probe_rates({"PROBE gpu dev=0 name=GPU", "PROBE host pool_workers=4 active_workers=4",
+                             "PROBE host_mem workers=2 gbps=50.3 bytes_mib=1023",
+                             "PROBE host_mem workers=4 gbps=n/a reason=timeout"}, r));
+    CHECK(r.ram_gbps == 50.3);
+    CHECK(parse_probe_rates(block, r));
     ProbeRates none;
     CHECK(!parse_probe_rates({"PROBE begin rates v1"}, none));
 

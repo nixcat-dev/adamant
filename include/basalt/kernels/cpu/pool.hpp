@@ -104,7 +104,9 @@ public:
     /// or the destructor raises `stop`, ends the claims and waits for every claimed job to return, so the work never
     /// overlaps a batch; it must not write anything a batch reads.
     using IdleFn = void (*)(void* ctx, int worker, int workers, const std::atomic<bool>& stop);
-    void idle_start(IdleFn fn, void* ctx);
+    void idle_start(IdleFn fn, void* ctx, bool allow_single_worker = false);
+    /// Wait for the idle batch. The caller must stop the batch before reusing ctx.
+    bool idle_wait_until(std::chrono::steady_clock::time_point deadline);
     void idle_stop();
     /// The native batches' time shared out by bytes, accumulated ms: gate/up rows, the intermediate quantization, down rows.
     double ms_multi_gu = 0, ms_multi_q = 0, ms_multi_down = 0;

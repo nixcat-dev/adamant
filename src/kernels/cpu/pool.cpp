@@ -356,8 +356,8 @@ int ExpertPool::set_active_workers(int k) {
     return k;
 }
 
-void ExpertPool::idle_start(IdleFn fn, void* ctx) {
-    if (n_ == 1 || fn == nullptr) return;
+void ExpertPool::idle_start(IdleFn fn, void* ctx, bool allow_single_worker) {
+    if (fn == nullptr || (n_ == 1 && !allow_single_worker)) return;
     idle_stop();
     idle_fn_ = fn;
     idle_ctx_ = ctx;
@@ -367,6 +367,16 @@ void ExpertPool::idle_start(IdleFn fn, void* ctx) {
     njobs_ = act;
     begin_batch(act);   // the host does not drain it
     idle_live_ = true;
+}
+
+bool ExpertPool::idle_wait_until(std::chrono::steady_clock::time_point deadline) {
+    if (!idle_live_) return false;
+    unsigned spins = 0;
+    while (done_.load(std::memory_order_acquire) < (uint32_t) njobs_) {
+        if ((spins++ & 1023u) == 0 && std::chrono::steady_clock::now() >= deadline) return false;
+        _mm_pause();
+    }
+    return true;
 }
 
 void ExpertPool::idle_stop() {

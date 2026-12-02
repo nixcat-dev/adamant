@@ -228,17 +228,21 @@ void step_gpu_mem(Probe& P) {
 struct Read {
     const uint8_t* const* blob = nullptr;
     size_t n = 0, bytes = 0;
-    std::atomic<int> done{0};
     std::atomic<uint64_t> sink{0};
 };
 
 void read_fn(void* ctx, int w, int W, const std::atomic<bool>& stop) {
     Read& r = *(Read*) ctx;
     uint64_t x = 0;
-    for (size_t i = (size_t) w; i < r.n && !stop.load(std::memory_order_relaxed); i += (size_t) W)
-        for (size_t o = 0; o + 8 <= r.bytes; o += 64) x += *(const volatile uint64_t*) (r.blob[i] + o);
+    constexpr size_t kReadChunk = 4096;
+    for (size_t i = (size_t) w; i < r.n && !stop.load(std::memory_order_relaxed); i += (size_t) W) {
+        for (size_t b = 0; b < r.bytes && !stop.load(std::memory_order_relaxed); b += kReadChunk) {
+            const size_t end = std::min(b + kReadChunk, r.bytes);
+            for (size_t o = b; o + 8 <= end; o += 64)
+                x += *(const volatile uint64_t*) (r.blob[i] + o);
+        }
+    }
     r.sink.fetch_add(x);
-    r.done.fetch_add(1);
 }
 
 std::vector<int> worker_counts(int n) {
@@ -265,13 +269,17 @@ void step_host_mem(Probe& P) {
         pool.set_active_workers(k);
         double best = -1.0;
         for (int rep = 0; rep < 3; ++rep) {
-            rd.done.store(0);
             const auto t0 = ProbeClock::now();
-            pool.idle_start(read_fn, &rd);
-            while (rd.done.load() < pool.active_workers()) {}
+            pool.idle_start(read_fn, &rd, /*allow_single_worker=*/true);
+            const bool finished = pool.idle_wait_until(t0 + std::chrono::seconds(5));
             const double us = us_since(t0);
             pool.idle_stop();
-            best = std::max(best, (double) rd.n * (double) rd.bytes / (us * 1e3));
+            if (!finished) break;
+            if (us > 0.0) best = std::max(best, (double) rd.n * (double) rd.bytes / (us * 1e3));
+        }
+        if (best < 0.0) {
+            P.line("host_mem", "workers=%d gbps=n/a reason=timeout", k);
+            continue;
         }
         rank.push_back({best, k});
         P.line("host_mem", "workers=%d gbps=%.1f bytes_mib=%zu", k, best, (rd.n * rd.bytes) >> 20);

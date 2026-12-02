@@ -96,8 +96,11 @@ bool parse_probe_rates(const std::vector<std::string>& lines, ProbeRates& out) {
         } else if (section == "cpu_expert" && kv.count("per_entry_us"))
             out.cpu_expert.push_back({(int) num(kv, "workers"), (int) num(kv, "entries"), num(kv, "per_entry_us")});
         else if (section == "host_mem") {
-            ram_last = num(kv, "gbps");
-            if (active > 0 && num(kv, "workers") == active) ram_at_active = ram_last;
+            const double ram = num(kv, "gbps");
+            if (ram > 0) {
+                ram_last = ram;
+                if (active > 0 && num(kv, "workers") == active) ram_at_active = ram;
+            }
         }
     }
     for (const auto& kvp : names) {
