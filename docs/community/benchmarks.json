@@ -1576,6 +1576,31 @@
       "prefill_64k_tps": 4798.5,
       "decode_tps": 151.5,
       "notes": "headless desktop, 60 GiB RAM; the larger IQ4_XS pack OOMs at the 64k prefill on this box, so no IQ4_XS row"
+    },
+    {
+      "submitter": "luke",
+      "date": "2026-12-04",
+      "commit": "518b3173ff",
+      "preset": "community-1",
+      "model": "Qwen3.8-Flash-Next",
+      "gpus": [
+        {
+          "name": "RTX 4080 SUPER",
+          "vram_gib": 16,
+          "power_w": 320,
+          "pcie": "4.0 x16",
+          "h2d_gbps": 26.8
+        }
+      ],
+      "ram_gib": 63,
+      "cpu": "AMD Ryzen 9 7950X, 16 cores",
+      "ram_gbps": 66.5,
+      "os": "Windows",
+      "quant": "swift-iq3-adamant",
+      "kv": "int8",
+      "prefill_16k_tps": 4163.0,
+      "prefill_64k_tps": 4544.0,
+      "decode_tps": 183.8
     }
   ]
 }
