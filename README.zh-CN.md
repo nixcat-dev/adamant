@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-Adamant 是 [Basalt](https://github.com/jesdga95/basalt) 的分支；Basalt 是 **Qwen3.8-Flash-Next** 混合专家模型的本地推理引擎，其本身基于 Strata。Adamant 面向 NVIDIA Ada Lovelace（RTX 40 系列，sm_89）与 Ampere（RTX 30 系列，sm_86）GPU；Ampere 移植可构建，但尚未经过验证。
+Adamant 是 [Basalt](https://github.com/jesdga95/basalt) 的分支；Basalt 是 **Qwen3.8-Flash-Next** 混合专家模型的本地推理引擎，其本身基于 Strata。它也运行 **Qwen4-35B-A3B**。Adamant 面向 NVIDIA Ada Lovelace（RTX 40 系列，sm_89）与 Ampere（RTX 30 系列，sm_86）GPU；Ampere 移植可构建，但尚未经过验证。
 
 > **状态：早期开发阶段。** Ada 移植可以构建，并在一块 RTX 4090 上通过其 Linux 测试套件，但数值质量和整体性能仍是未关闭的关口——见 [Ada 平台的执行与验证](docs/zh/precision/ada.md)。下面的性能数字是在一块卡上的开发性测试，不是维护者的官方基准数字。可能出现故障；标志、默认值和 pack 布局仍可能变化。保留 Linux 和 Windows 平台支持是一项移植要求。
 
@@ -51,6 +51,18 @@ bin/basalt serve --config basalt_config.json
 服务器默认监听 127.0.0.1。每一项设置：[配置](docs/zh/configuration/index.md)。更多示例：
 [示例配置](docs/zh/configuration/examples.md)。
 
+### Qwen4-35B-A3B
+
+`adamant.json` 把配置名 `qwen4-35b-a3b` 映射到 `configs/qwen4-35b-a3b.json`。该文件中的 pack 路径相对于 `configs/`，因此磁盘上的文件是 `models/Qwen4-35B-A3B-UD-Q8_K_XL.basalt`。
+
+```sh
+bin/basalt serve --profile qwen4-35b-a3b
+```
+
+服务器监听 127.0.0.1:8080，API 模型名是 `qwen4-35b-a3b`。该配置把上下文设为 262144。KV 保持引擎默认值 fp16。未设置推理强度的请求按 `xhigh` 渲染；`enable_thinking` 为 false 时渲染为 `off`。这个 pack 没有 MTP drafter，因此服务器以 `spec` 0 运行。非 `serve` 的 generate 需要 `--spec` 至少为 2；提示词长于一个 token 时还需要正数的 `--prefill`。该 pack 的端到端 PPL 和 KLD 尚待测量（[Ada 平台的执行与验证](docs/zh/precision/ada.md)）。
+
+该 pack 为 40 层、隐藏维度 2048、16 个查询头、2 个 KV 头、256 个专家、每 token 选 8 个、专家宽度 512。引擎同时接受 Flash-Next 和 Qwen4-MoE 的宽度。其他宽度会被拒绝。
+
 ## Ada 上的实测
 
 开发性测试，不是维护者的官方基准：一块功耗限制设为 **450 W** 的 RTX 4090，用 `tools/convert` 转换的 GSQ-RCO IQ3_S pack，int8 KV，expert cache auto——全部专家驻留在 17.4 GiB VRAM 和 29.4 GiB 页锁定 RAM 中，均不读自 SSD。
@@ -61,14 +73,16 @@ bin/basalt serve --config basalt_config.json
 
 ## 模型
 
-| | Qwen3.8-Flash-Next |
-|---|---|
-| Packs | 默认 `Qwen3.8-FN-NVFP4-DQ6_K`，[Hugging Face](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) |
-| Context | 默认 8,192；`--max-context` 可设置 |
-| Drafting | pack 内置的 MTP drafter，开启；`--spec` 默认 8 |
-| Images | 支持 |
-| 指南 | [指南](docs/zh/models/qwen38-flash-next.md) |
-| 精度 | [精度](docs/zh/precision/qwen38-flash-next.md) |
+| | Qwen3.8-Flash-Next | Qwen4-35B-A3B |
+|---|---|---|
+| Packs | 默认 `Qwen3.8-FN-NVFP4-DQ6_K`，[Hugging Face](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) | `models/` 中的 `Qwen4-35B-A3B-UD-Q8_K_XL` |
+| 结构 | 48 层，512 个专家，top 10 | 40 层，隐藏维度 2048，256 个专家，top 8 |
+| Context | 默认 8,192；`--max-context` 可设置 | `qwen4-35b-a3b` 配置为 262144 |
+| Drafting | pack 内置的 MTP drafter，开启；`--spec` 默认 8 | 无 MTP drafter；serve 以 spec 0 运行 |
+| 推理强度 | `none`、`low`、`medium`、`high`、`max` | 未设置时为 `xhigh`；`off` 关闭思考 |
+| Images | 支持 | 配置中未设置 |
+| 指南 | [指南](docs/zh/models/qwen38-flash-next.md) | [配置](docs/zh/configuration/models.md) |
+| 精度 | [精度](docs/zh/precision/qwen38-flash-next.md) | PPL 和 KLD 尚待测量，[Ada](docs/zh/precision/ada.md) |
 
 所有模型对比：[模型](docs/zh/models/index.md)。
 
