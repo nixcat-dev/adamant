@@ -64,6 +64,7 @@ struct PleConsts {
     uint64_t mult[NGRAM_SIZE];
     uint64_t vocab[PLE_N_HEADS];
     uint64_t offset[PLE_N_HEADS];
+    int32_t eos = PLE_EOS_TOKEN_ID;   ///< the id that ends a document: the history behind it is cut
 };
 PleConsts ple_artifact_consts();
 
@@ -97,12 +98,12 @@ int iq4nl_code(int code);
 ///     y[j + QK4_NL/2] = d * kvalues[qs[j] >> 4];
 /// so byte j carries elements j and j+16 - NOT 2j and 2j+1, which is the natural reading and which produces
 /// a perfectly plausible embedding of the wrong 160 values.
-void iq4nl_dequant_row(const uint8_t* row, float* out160);
+void iq4nl_dequant_row(const uint8_t* row, float* out, int width = PLE_HEAD_DIM);
 
 /// One 320-byte BF16 row -> 160 floats.  bf16 is the top half of an f32, so widening is exact for every value,
 /// normal or not: no codebook, no scale, no rounding to get wrong.  Each pair of bytes is assembled little-endian
 /// rather than reinterpreted, so the host's own byte order does not enter it.
-void bf16_dequant_row(const uint8_t* row, float* out160);
+void bf16_dequant_row(const uint8_t* row, float* out, int width = PLE_HEAD_DIM);
 
 /// How the table's rows are read. `Direct` is the default: 4 KiB reads from the SSD (platform::DirectFile),
 /// so the table never occupies the process's memory. `Mmap` is the earlier memory-mapped path, kept as the
@@ -126,6 +127,7 @@ struct PleIoOptions {
     /// (see PleReader::set_keepalive).
     double keepalive_ms = 0;
     double keepalive_window_s = 60;
+    int head_dim = PLE_HEAD_DIM;
 };
 
 /// The PLE table.  Held by pointer-to-impl so this header does not drag the file reader and the I/O ring into every

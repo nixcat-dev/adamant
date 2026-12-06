@@ -1,0 +1,4 @@
+{
+  "flash-next": "basalt_config.json",
+  "qwen4-35b-a3b": "configs/qwen4-35b-a3b.json"
+}

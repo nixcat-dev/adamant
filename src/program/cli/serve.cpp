@@ -40,10 +40,6 @@ int serve_subcommand(int argc, char** argv) {
         else if (i == 2 && !have_model && !a.empty() && a[0] != '-') { extra.insert(extra.end(), {"--model", absolute(a)}); have_model = true; }
         else extra.push_back(a);
     }
-    if (extra.empty()) {
-        basalt::log::error("basalt", "usage: basalt serve --config FILE | MODEL.basalt [--python PY] [server args...]");
-        return 2;
-    }
     const std::string exe = basalt::platform::module_path();
     if (exe.empty()) { basalt::log::error("basalt serve", "cannot find this binary"); return 1; }
     const std::string src_dir = basalt::platform::install_root();

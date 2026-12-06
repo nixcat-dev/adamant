@@ -716,13 +716,18 @@ class Service:
     def render_prompt(self, messages, tools, kwargs) -> str:
         """Render the template. With `effort_end`, a non-default effort is rendered as the default up to the answer
         (same prefix, cache kept) and follows as a short system turn right before it."""
+        kwargs = dict(kwargs)
         if kwargs.get("reasoning_effort") not in (None, ""):
-            kwargs = dict(kwargs, reasoning_effort=self.dialect.effort_level(kwargs["reasoning_effort"]))
+            kwargs["reasoning_effort"] = self.dialect.effort_level(kwargs["reasoning_effort"])
+        elif kwargs.get("enable_thinking") is not False and self.dialect.default_effort:
+            kwargs["reasoning_effort"] = self.dialect.default_effort
         effort = kwargs.get("reasoning_effort")
         off = kwargs.get("enable_thinking") is False
         if not self.effort_end or not self.dialect.effort_turn or (not off and effort in (None, "", "xhigh", "high")):
             return self.template.render(messages, tools=tools, **kwargs)
         base = {k: v for k, v in kwargs.items() if k not in ("reasoning_effort", "enable_thinking")}
+        if self.dialect.default_effort:
+            base["reasoning_effort"] = self.dialect.default_effort
         history = self.template.render(messages, tools=tools, add_generation_prompt=False, **base)
         full = self.template.render(messages, tools=tools, add_generation_prompt=True, **kwargs)
         mine = self.template.render(messages, tools=tools, add_generation_prompt=False, **kwargs)

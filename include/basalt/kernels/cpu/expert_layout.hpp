@@ -32,6 +32,16 @@ struct ExpertLayout {
     }
 };
 
+/// Row stride of a decode window's expert activation and output. A native layer uses the layout's hidden size.
+/// A Q2 blob stays on `flash_width` (Flash-Next's 2560), which is the width those kernels were compiled for.
+inline int64_t expert_row_width(const ExpertLayout& lay, int64_t layer, int64_t flash_width) {
+    if (lay.native && layer >= 0 && (size_t) layer < lay.fmt.size()) {
+        const int64_t w = lay.fmt[(size_t) layer].n_embd;
+        if (w > 0) return w;
+    }
+    return flash_width;
+}
+
 /// Plan v0.3 P6: whether this CPU (and its OS) runs the AVX-512 kernels (F, BW, VL, VNNI, VBMI, and BMI2).  Probed in a
 /// file compiled without AVX-512, so asking is safe everywhere.
 bool cpu_avx512_ok();

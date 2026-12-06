@@ -15,6 +15,7 @@ class Dialect:
     image_start = "<|vision_start|>"        # the token an image's pad run follows ("" : every pad is an image row)
     in_engine_vision = False                # the image encoder always lives in the engine (only --vision dynamic)
     effort_turn = ""                        # a trailing turn that states the reasoning effort ("{}" for its text)
+    default_effort = ""                     # passed when a request sets none; empty leaves the template's own fallback
 
     def effort_level(self, level):
         """The frontend's reasoning level (low, medium, high, max or a number) as this model's template takes it."""

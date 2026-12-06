@@ -57,6 +57,7 @@ struct PleWeights {
     /// Plan v0.3 P6: the IQ model files keep `ple_key` in BF16 ([n_embd, hc_dim], `w[o*n_embd+i]`); when set it
     /// replaces both key paths above.
     const uint16_t* key_bf16 = nullptr;
+    int n_embd = 2560;
 };
 
 /// Everything the block produces, in the order the oracle writes it.  Any pointer may be
@@ -104,7 +105,7 @@ void ple_key_rows(const float* emb, int T, const PleWeights& w, float* key, void
 /// normalized[c] at row NG_HIST-1. One thread owns each channel, making the in-place shift well-defined.
 /// hist and normalized must be nonnull, disjoint device regions of NG_HIST*NG_HC_DIM and NG_HC_DIM floats.
 /// Async on stream, allocation-free and capture-safe. Throws on null or overlapping regions.
-void ple_history_advance(float* hist, const float* normalized, void* stream);
+void ple_history_advance(float* hist, const float* normalized, void* stream, int channels = 10240);
 
 /// Whether the CUDA path is available.  The host hash and the table read work without it; the block does not.
 bool ple_block_available();

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -85,6 +86,33 @@ def engine_parser_flags() -> dict:
 
 
 class ConfigFile(unittest.TestCase):
+    def test_select_linked_profile(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            child = root / "configs" / "qwen.json"
+            child.parent.mkdir()
+            child.write_text(json.dumps({"models": [{"model": "qwen.basalt"}]}))
+            (root / "other.json").write_text(json.dumps({"models": [{"model": "other.basalt"}]}))
+            (root / "adamant.json").write_text(json.dumps({"qwen": "configs/qwen.json", "other": "other.json"}))
+            with patch("serve.config.ROOT", root):
+                (settings, _, _, _), = model_settings(build_parser(), ["--profile", "qwen"])
+                self.assertEqual(settings.model, str(child.parent / "qwen.basalt"))
+                with self.assertRaisesRegex(ValueError, "unknown profile"):
+                    model_settings(build_parser(), ["--profile", "missing"])
+                with patch("serve.config.sys.stdin") as stdin:
+                    stdin.isatty.return_value = True
+                    for inputs, expected in [
+                        (["qwen\n"], child.parent / "qwen.basalt"),
+                        (["1\n"], child.parent / "qwen.basalt"),
+                        (["0\n", "3\n", "2\n"], root / "other.basalt"),
+                    ]:
+                        stdin.readline.side_effect = inputs
+                        (settings, _, _, _), = model_settings(build_parser(), ["--engine-bin", "basalt"])
+                        self.assertEqual(settings.model, str(expected))
+                    stdin.readline.side_effect = [""]
+                    with self.assertRaisesRegex(ValueError, "cancelled"):
+                        model_settings(build_parser(), ["--engine-bin", "basalt"])
+
     def test_blocks(self):
         cfg = load_config_file(conf({"version": 2, "server": {"port": 9000, "lazy": False, "allowed-host": ["a", "b"]},
                                      "engine": {"--kv": "int8", "resident-experts": True, "vision": 2},

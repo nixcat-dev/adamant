@@ -11,8 +11,8 @@ int model(Context& context) {
     auto& rope_cfg = *context.rope_cfg;
     auto& err = *context.err;
 
-    basalt::core::ModelGeometry g;   // canonical defaults; the model file overrides the MoE shape below
-    int64_t K = 10;
+    auto& g = *context.g;
+    int64_t K = g.n_expert_used;
     // THE ROPE CONFIG RESOLVES HERE, BEFORE ANY WEIGHT MOVES - the CLI and the model file have both spoken,
     // and `session_init` below builds the rope table from it and captures the kernels reading its constants
     // (rope_scaling.hpp); the only hard constraint is "set before that", and dying on a bad rope key beats
@@ -117,9 +117,8 @@ int model(Context& context) {
                                  "--serve also takes 0) and --prefill CHUNK", o.model.c_str());
             return 2;
         }
-        const basalt::core::ModelGeometry g0;
         const auto embed_t0 = std::chrono::steady_clock::now();
-        if (!native_embed.load(o.native_shards, g0.n_embd, 248320, err)) {
+        if (!native_embed.load(o.native_shards, g.n_embd, 248320, err)) {
             return fatal_start_error(err);
         }
         basalt::core::set_native_embed(&native_embed);
@@ -195,7 +194,6 @@ int model(Context& context) {
     std::vector<std::pair<int32_t, int32_t>> profile_loaded;
     if (!o.expert_profile_save.empty()) profile_loaded = profile;
 
-    context.g = &g;
     context.K = &K;
     context.skip = &skip;
     context.profile = &profile;

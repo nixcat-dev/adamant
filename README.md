@@ -4,7 +4,8 @@
 
 Adamant is a fork of
 [Basalt](https://github.com/jesdga95/basalt), the local inference engine for the
-**Qwen3.8-Flash-Next** mixture-of-experts model, itself based on Strata. It targets NVIDIA Ada
+**Qwen3.8-Flash-Next** mixture-of-experts model, itself based on Strata. It also runs
+**Qwen4-35B-A3B**. It targets NVIDIA Ada
 Lovelace (RTX 40-series, sm_89) and Ampere (RTX 30-series, sm_86) GPUs; the Ampere port builds
 but is not yet validated.
 
@@ -69,6 +70,25 @@ bin/basalt serve --config basalt_config.json
 The server listens on 127.0.0.1. Every setting: [configuration](docs/configuration/index.md). More examples:
 [example configurations](docs/configuration/examples.md).
 
+### Qwen4-35B-A3B
+
+`adamant.json` maps the profile `qwen4-35b-a3b` to `configs/qwen4-35b-a3b.json`. The pack path in that file is
+relative to `configs/`, so the file on disk is `models/Qwen4-35B-A3B-UD-Q8_K_XL.basalt`.
+
+```sh
+bin/basalt serve --profile qwen4-35b-a3b
+```
+
+The server listens on 127.0.0.1:8080 and the API model name is `qwen4-35b-a3b`. The profile sets the context to
+262144. KV stays the engine default, fp16. A request that sets no reasoning effort is rendered as `xhigh`;
+`enable_thinking` false renders `off`. This pack has no MTP drafter, so the server runs with `spec` 0. A generate
+that is not `serve` needs `--spec` of 2 or more, and a positive `--prefill` when the prompt is longer than one
+token. End-to-end PPL and KLD for this pack are pending
+([Ada execution and validation](docs/precision/ada.md)).
+
+The pack is 40 layers, hidden size 2048, 16 query heads, 2 KV heads, 256 experts, top 8, expert width 512. The
+engine also accepts the Flash-Next and Qwen4-MoE widths. Any other width is refused.
+
 ## Measured on Ada
 
 Development measurements, not the maintainer's headline runs: one RTX 4090 at a
@@ -86,14 +106,16 @@ acceptance per content, not engine speed. No accuracy-reducing option is enabled
 
 ## Models
 
-| | Qwen3.8-Flash-Next |
-|---|---|
-| Packs | default `Qwen3.8-FN-NVFP4-DQ6_K`, [Hugging Face](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) |
-| Context | default 8,192; `--max-context` sets it |
-| Drafting | MTP drafter in the pack, on; `--spec` default 8 |
-| Images | yes |
-| Guide | [guide](docs/models/qwen38-flash-next.md) |
-| Precision | [precision](docs/precision/qwen38-flash-next.md) |
+| | Qwen3.8-Flash-Next | Qwen4-35B-A3B |
+|---|---|---|
+| Packs | default `Qwen3.8-FN-NVFP4-DQ6_K`, [Hugging Face](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) | `Qwen4-35B-A3B-UD-Q8_K_XL` in `models/` |
+| Geometry | 48 layers, 512 experts, top 10 | 40 layers, hidden 2048, 256 experts, top 8 |
+| Context | default 8,192; `--max-context` sets it | 262144 on the `qwen4-35b-a3b` profile |
+| Drafting | MTP drafter in the pack, on; `--spec` default 8 | no MTP drafter; serve runs spec 0 |
+| Reasoning | `none`, `low`, `medium`, `high`, `max` | unset is `xhigh`; `off` disables thinking |
+| Images | yes | not set in the profile |
+| Guide | [guide](docs/models/qwen38-flash-next.md) | [profile](docs/configuration/models.md) |
+| Precision | [precision](docs/precision/qwen38-flash-next.md) | PPL and KLD pending, [Ada](docs/precision/ada.md) |
 
 All models compared: [models](docs/models/index.md).
 

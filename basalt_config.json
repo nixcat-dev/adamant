@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "models": [{
+    "alias": "flash-next-iq3xxs",
+    "model": "models/Qwen3.8-FN-UD-IQ3_XXS.basalt",
+    "gpu": "0",
+    "kv": "int8",
+    "max-context": 262144,
+    "vision": "dynamic"
+  }],
+  "engine": { "expert-cache": "auto", "prefill": "auto", "resident-experts": true, "vram-reserve-mib": 500 },
+  "server": { "port": 8081 }
+}

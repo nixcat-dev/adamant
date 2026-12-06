@@ -18,12 +18,14 @@ int vision(Context& context) {
     // is a mapping of the ORIGINAL second GGUF shard, the six weights are already loaded in the arena, and the
     // three buffers are the only allocation.
     basalt::kernels::PleTable ple_table;
+    ss.ple.w.n_embd = (int) g.n_embd;
     std::vector<float> ple_emb_host((size_t) basalt::kernels::NG_N_EMBD);
     float* ple_emb_dev = nullptr;
     float* ple_scratch = nullptr;
     {
         basalt::kernels::PleIoOptions pio;
         pio.mode = o.ple_io == "ram" ? basalt::kernels::PleIo::Mmap : basalt::kernels::PleIo::Direct;
+        pio.head_dim = (int) (g.n_embd / basalt::kernels::PLE_N_HEADS);
         pio.lock = o.ple_io == "ram";
         const auto tpl = Clock::now();
         pio.max_inflight = (uint32_t) o.ple_inflight;
@@ -107,6 +109,25 @@ int vision(Context& context) {
         }
         ss.ple.w.conv1d_f16 = (const uint16_t*) wc->data;
         ss.ple.consts = basalt::kernels::ple_artifact_consts();
+        const basalt::GgufFile metadata(o.model);
+        auto read_constants = [&](const char* key, auto& values) {
+            const auto* field = metadata.get(key);
+            if (!field) return g.n_embd == 2560;
+            if (field->count != std::size(values) || field->items.size() != field->count) return false;
+            for (size_t i = 0; i < field->count; ++i) values[i] = field->items[i].u;
+            return true;
+        };
+        auto& hash = ss.ple.consts;
+        if (!read_constants("qwen4exp.ple.layer_multipliers", hash.mult) ||
+            !read_constants("qwen4exp.ple.head_vocab_sizes", hash.vocab) ||
+            !read_constants("qwen4exp.ple.head_offsets", hash.offset))
+            return fatal_start_error("invalid n-gram hash metadata");
+        hash.eos = (int32_t) g.ple_eos;
+        for (size_t i = 0; i < std::size(hash.vocab); ++i) {
+            if (!hash.vocab[i] || hash.offset[i] >= ple_table.rows() ||
+                hash.vocab[i] > ple_table.rows() - hash.offset[i])
+                return fatal_start_error("n-gram head range exceeds table");
+        }
         if (o.ple_delay_us > 0) ple_table.set_injected_delay_us(o.ple_delay_us);
         ss.ple.table = &ple_table;
         ss.ple.token = &ss.ple_token;

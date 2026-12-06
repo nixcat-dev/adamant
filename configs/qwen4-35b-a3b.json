@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "models": [
+    {
+      "alias": "qwen4-35b-a3b",
+      "model": "../models/Qwen4-35B-A3B-UD-Q8_K_XL.basalt",
+      "max-context": 262144
+    }
+  ]
+}

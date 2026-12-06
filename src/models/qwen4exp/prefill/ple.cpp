@@ -90,7 +90,7 @@ bool Prefill::Run::Chunk::ple_layer(int64_t l) {
         // projections as GEMMs (a token at a time they re-read the whole BF16 key per token), the rest with the per-token kernels' arithmetic (native_ple_postops_batch)
         const auto tp = Clock::now();
         const basalt::kernels::PleWeights& pw = ss.ple.w;
-        constexpr int64_t HD = basalt::kernels::NG_HC_DIM;
+        const int64_t HD = D;
         const uint64_t per_token = (uint64_t) (3 * HD + N + 4) * 4 + (uint64_t) N * 2 + 4096;
         const int64_t SB = std::min<int64_t>(T, (int64_t) (m.region_bytes / per_token));
         for (int64_t s0 = 0; s0 < T; s0 += SB) {
@@ -129,7 +129,7 @@ bool Prefill::Run::Chunk::ple_layer(int64_t l) {
                 basalt::kernels::ple_block(m.ple_emb + t * N, m.R + t * D, ss.ple.hist, ss.ple.w, po,
                                            ss.ple.scratch, m.cs);
             } catch (const std::exception& e) { err = std::string("prefill PLE: ") + e.what(); return false; }
-            basalt::kernels::ple_history_advance(ss.ple.hist, m.ple_norm, m.cs);
+            basalt::kernels::ple_history_advance(ss.ple.hist, m.ple_norm, m.cs, (int) D);
         }
         owner.stats_.ms_ple += ms_since(tp);
     }

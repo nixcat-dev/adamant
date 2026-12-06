@@ -57,11 +57,13 @@ uint64_t gdn_work_bytes(int64_t T);
 /// rounded to BF16, the state [key][value head][value] kept in FP32; y16[t] = rmsnorm(o) * gamma * sigmoid(z) in FP16
 /// (what the out projection reads); y is FP32 scratch, work gdn_work_bytes(T) bytes.
 void gdn_recurrence(float* state, const float* h, const float* gate, const float* beta, const float* z,
-                    const float* gamma, float eps, void* work, float* y, uint16_t* y16, int64_t T, void* stream);
+                    const float* gamma, float eps, void* work, float* y, uint16_t* y16, int64_t T, void* stream,
+                    bool silu = false);
 
 // ---- MoE
-/// softmax over 512, top-10 (ties to the lower id), weights renormalised over the ten (the native router).
-void route(const float* logits, int32_t* ids, float* weights, int64_t T, int64_t n_expert, void* stream);
+/// softmax over n_expert, top-k (ties to the lower id). `norm`: the k weights are renormalised to sum to one.
+void route(const float* logits, int32_t* ids, float* weights, int64_t T, int64_t n_expert, int k, bool norm,
+           void* stream);
 /// hist[e] += the number of the `n` routed ids equal to e (ids outside [0, n_expert) are skipped).
 void route_count(const int32_t* ids, int64_t n, uint32_t* hist, int n_expert, void* stream);
 /// Expert blob (the engine pack layout, Q2_0) -> BF16 matrices: gate/up interleaved [1280, 2560], down [2560, 640].
@@ -78,9 +80,9 @@ void copy_i32(int32_t* dst, const int32_t* src, int64_t n, void* stream);
 void copy_f32_wide(float* dst, const float* src, int64_t n, void* stream);
 /// Gather rows: dst16[i, :] = x16[src[i], :] (n rows of `width` BF16).
 void gather_rows16(const uint16_t* x16, const int32_t* src, uint16_t* dst16, int64_t n, int64_t width, void* stream);
-/// bo[t, :] = shared[t, :] * sigmoid(sg[t]) + sum_k w[t, k] * D[slot[t, k], :]
+/// bo[t, :] = shared[t, :] * sigmoid(sg[t]) + sum over the k picks of w[t, i] * D[slot[t, i], :]
 void moe_combine(const float* D, const int32_t* slot, const float* w, const float* shared, const float* sg, float* bo,
-                 int64_t T, void* stream);
+                 int64_t T, int k, void* stream);
 
 // ---- QSA helpers
 /// In place: x[r, :] = x[r, :] * rsqrt(mean x^2 + eps) * w  over rows of `cols` (row stride `ld`).
@@ -89,7 +91,7 @@ void rms_rows(float* x, const float* w, int64_t rows, int64_t cols, int64_t ld, 
 /// scaling (rope_scaling.hpp) rides in as the process config - none is today's arithmetic exactly.
 void rope(float* x, int64_t T, int64_t heads, int64_t dim, int64_t ld, int64_t pos0,
           const basalt::kernels::RopeScaling& scaling, void* stream);
-/// q_full [T, 24, 512] (q | gate per head) -> q [T, 24, 256]
+/// q_full [T, heads, 512] (q | gate per head) -> q [T, heads, 256], heads from the active shape
 void split_q(const float* q_full, float* q, int64_t T, void* stream);
 /// attn[t, h, d] *= sigmoid(q_full[t, h, 256 + d]) -> out16 (fp16 bits: the o-projection is quantized)
 void gate_attn(const float* attn, const float* q_full, uint16_t* out16, int64_t T, void* stream);
