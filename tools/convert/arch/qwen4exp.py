@@ -44,6 +44,9 @@ class Qwen4Exp(Arch):
     def license(self, kv):
         """The model's license, with its full text (the license requires it in every copy)."""
         lic = {"name": "Qwen Community License 1.0", "text": LICENSE_TEXT}
+        if kv.get("general.license") == "apache-2.0":
+            lic = {"name": "Apache License 2.0", "text": (Path(__file__).resolve().parent.parent /
+                   "apache-2.0.txt").read_text(encoding="utf-8")}
         if kv.get("general.quantized_by"):
             lic["quantized_by"] = kv["general.quantized_by"]
         return lic

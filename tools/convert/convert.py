@@ -53,6 +53,7 @@ Every mode writes a version 2 file; its `hc8` section is computed from the file'
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import gc
 import hashlib
 import json
@@ -291,12 +292,42 @@ def convert(a) -> None:
         print("reading the source GGUFs ...", flush=True)
         model = S.SourceModel(paths, frozenset(arch.own_sections) if base is not None else frozenset())
         kv, tensors = source_tensors(model, arch.own_sections)
+        if a.ple_gguf:
+            path = Path(a.ple_gguf)
+            table = S.GGUFFile(path)
+            name = "per_layer_token_embd.weight"
+            rows = [t for t in table.tensors if t.name == name]
+            if name in model.where or len(rows) != 1:
+                raise S.ConvertError("expected one external n-gram table and none in the trunk")
+            t = rows[0]
+            offset, size = table.data_start + t.offset, t.expected_bytes()
+            width = kv.get("qwen4exp.embedding_length_per_layer_input")
+            starts = kv.get("qwen4exp.ple.head_offsets", [])
+            counts = kv.get("qwen4exp.ple.head_vocab_sizes", [])
+            if (not starts or len(starts) != len(counts) or len(t.shape) != 2 or t.shape[0] != width
+                    or max(s + c for s, c in zip(starts, counts)) > t.shape[1]
+                    or size is None or offset + size > path.stat().st_size):
+                raise S.ConvertError("external n-gram table does not fit the trunk metadata")
+            tensors.append((name, path, offset, size, t))
         own = {n: model.where[n][1] for n in arch.own_sections if n in model.where}
         if not arch.side_sections:
             arch.check(kv, own)
         for k, v in arch.sampling_kv.items():
             kv.setdefault(k, v)
-        dense = S.Dense(model, a.compat_bf16, arch)
+        q8_projections = {}
+        if a.dense_q8_0:
+            for index, (name, path, offset, size, tensor) in enumerate(tensors):
+                if tensor.type_name != "BF16" or not any(p.fullmatch(name) for p, _ in S.Q6K_TARGETS):
+                    continue
+                converted = replace(tensor, type_id=8, type_name="Q8_0")
+                size = converted.expected_bytes()
+                if not size or tensor.shape[0] % 32:
+                    raise S.ConvertError(f"{name}: incompatible Q8_0 row width")
+                q8_projections[name] = Stream(size, S.q8_projection_chunks(model, name))
+                tensors[index] = (name, path, offset, size, converted)
+        dense = S.Dense(model, a.compat_bf16, arch, q8_projections)
+        for name in q8_projections:
+            dense.records.append({"name": name, "method": "BF16 to Q8_0 per 32 weights", "exact": False})
         experts = S.Experts(model)
         mtp = S.Mtp(a.mtp_source, a.mtp_dense) if a.mtp_source else None
         n_vocab = len(kv.get("tokenizer.ggml.tokens") or []) or None
@@ -337,7 +368,7 @@ def convert(a) -> None:
             job.chunks("experts", experts.chunks(), experts.total)
             job.bytes("experts.layout", experts.layout_text())
             t = time.time()
-            offs = w.add_parts("gguf", [(src, off, size) for _, src, off, size, _ in tensors], TENSOR_ALIGN)
+            offs = w.add_parts("gguf", [q8_projections.get(name, (src, off, size)) for name, src, off, size, _ in tensors], TENSOR_ALIGN)
             job._report("gguf", w.entries[-1][2], time.time() - t)
             tensor_offsets = dict(zip((x[0] for x in tensors), offs))
             own_entries = {}
@@ -396,7 +427,7 @@ def convert(a) -> None:
                         job.bytes(name, data)
                     else:
                         job.file(name, src, off, size)
-            sources = [source_record(p) for p in model.paths + ([mmproj] if vision and base is None else [])]
+            sources = [source_record(p) for p in model.paths + ([Path(a.ple_gguf)] if a.ple_gguf else []) + ([mmproj] if vision and base is None else [])]
             meta = {
                 "format": "basalt", "version": 2, "name": a.name,
                 "converter": {"tool": "tools/convert/convert.py"},
@@ -796,6 +827,7 @@ def main():
                          "else from the checkpoint or the GGUF")
     ap.add_argument("--gguf", action="append", metavar="FILE",
                     help="the model's GGUF: shard 1 of a split model (the others are found beside it), or repeat per shard")
+    ap.add_argument("--ple-gguf", help="GGUF containing the n-gram table for a separate text trunk")
     ap.add_argument("--mmproj", help="vision projector GGUF (required unless --no-vision)")
     ap.add_argument("--out", required=True, help="the .basalt file to write")
     ap.add_argument("--mtp-source", metavar="DIR", help="the drafter's BF16 tensors written by tools/convert/mtp_fetch.py fetch")
@@ -819,6 +851,8 @@ def main():
     ap.add_argument("--dry-run", action="store_true",
                     help="with --gguf: print every section's offset and size and write nothing")
     a = ap.parse_args()
+    if a.ple_gguf and (not a.gguf or a.sections_from or a.requant_dense_q6k or a.checkpoint):
+        ap.error("--ple-gguf requires a GGUF text trunk")
     if a.requant_dense_q6k:
         if a.sections_from or a.gguf or a.dense_q8_0:
             ap.error("--requant-dense-q6k takes only --checkpoint, --out, --workers and --force")
@@ -842,8 +876,8 @@ def main():
         return
     if a.mtp_dense_index or a.mtp_dense_sha256:
         ap.error("--mtp-dense-index and --mtp-dense-sha256 need --sections-from and --mtp-dense")
-    if a.dense_q8_0:
-        ap.error("--dense-q8-0 needs --checkpoint and --sections-from")
+    if a.dense_q8_0 and (not a.gguf or a.sections_from):
+        ap.error("--dense-q8-0 needs a GGUF trunk or --checkpoint with --sections-from")
     if not a.gguf:
         ap.error("--gguf is required")
     if not Path(a.gguf[0]).is_file():

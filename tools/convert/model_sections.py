@@ -203,7 +203,7 @@ class Dense:
     """The `dense` section: `plan` validates every tensor first, `chunks` streams the pool and fills `rows` and `records`,
         `index_text` is the `dense.index`."""
 
-    def __init__(self, model: SourceModel, compat_bf16: bool = False, arch=QWEN):
+    def __init__(self, model: SourceModel, compat_bf16: bool = False, arch=QWEN, native_names=frozenset()):
         self.model = model
         self.arch = arch
         self.compat_bf16 = compat_bf16
@@ -219,7 +219,7 @@ class Dense:
                 raise ConvertError(f"tensor {name} has {len(t.shape)} dimensions; the index holds two")
             form = arch.form_of(name)
             # quantized tensors are served from the source unless the pool needs them dequantized (--compat-bf16)
-            native = t.type_name not in FLOAT and arch.native(name, t.type_name)
+            native = name in native_names or (t.type_name not in FLOAT and arch.native(name, t.type_name))
             if t.type_name not in FLOAT and not native and not compat_bf16:
                 problems.append(f"{name} is {t.type_name}, but the engine requires {form}; use --compat-bf16")
             self.todo.append((name, t, p, native))
@@ -382,6 +382,12 @@ def q8_0(x: np.ndarray) -> bytes:
     out[:, :2] = d.astype(np.float16).view(np.uint8).reshape(-1, 2)
     out[:, 2:] = q.view(np.uint8)
     return out.tobytes()
+
+
+def q8_projection_chunks(model, name):
+    weights = model.bytes(name).view("<u2")
+    for start in range(0, weights.size, 1 << 20):
+        yield q8_0(_bf16_to_f32(weights[start:start + (1 << 20)]))
 
 
 def _bf16_to_f32(u16: np.ndarray) -> np.ndarray:
