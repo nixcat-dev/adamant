@@ -136,6 +136,27 @@ void mixed() {
               !c::native_fmt(22, 42, 2560, 640, x, err, 0.f, 8),
           "Q2_0, NVFP4 or another activation format beside a different type is refused");
 }
+
+// Qwen4-35B-A3B's routed experts are Q8_0 at 2048 x 512. The decode window's CPU rows use that width.
+// Flash-Next's native rows stay 2560, and a Q2 blob stays on the flash width the Q2 kernels were compiled for.
+void row_width() {
+    namespace c = basalt::kernels::cpu;
+    std::string err;
+    c::NativeFmt a3b, flash;
+    const bool fmt = c::native_fmt(8, 8, 2048, 512, a3b, err) && c::native_fmt(8, 8, 2560, 640, flash, err);
+    check(fmt && a3b.n_embd == 2048 && a3b.n_ff == 512 && a3b.bytes == 3342336 &&
+              flash.n_embd == 2560 && flash.n_ff == 640,
+          "Q8_0 accepts 2048x512 (3,342,336 B) and 2560x640" + (err.empty() ? "" : ": " + err));
+    c::ExpertLayout lay;
+    lay.native = true;
+    lay.fmt.push_back(a3b);
+    lay.fmt.push_back(flash);
+    check(c::expert_row_width(lay, 0, 2560) == 2048, "a native 2048-wide layer's rows are 2048");
+    check(c::expert_row_width(lay, 1, 2560) == 2560, "a native 2560-wide layer's rows stay 2560");
+    lay.native = false;
+    check(c::expert_row_width(lay, 0, 2560) == 2560, "a Q2 blob stays on the flash width");
+    check(c::expert_row_width(lay, 3, 2560) == 2560, "a layer past the table stays on the flash width");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -147,6 +168,7 @@ int main(int argc, char** argv) {
     real_layouts(argv[1]);
     refusals();
     mixed();
+    row_width();
     std::printf(g_fail ? "expert_layout_test: %d FAILED\n" : "expert_layout_test: all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }
