@@ -9,7 +9,7 @@
 #include "basalt/core/host_plan.hpp"
 #include "basalt/core/peer_experts.hpp"
 #include "basalt/log.hpp"
-#include "models/qwen4exp/meta.hpp"
+#include "../meta.hpp"
 #include <algorithm>
 #include <string>
 #include <thread>
