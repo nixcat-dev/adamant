@@ -4,7 +4,7 @@
 
 ## 启动配置
 
-在终端运行 `basalt` 或 `basalt serve`，然后输入菜单中的编号或配置名称。无人值守启动可使用 `basalt serve --profile flash-next`。根目录中的 `adamant.json` 将名称映射到服务器配置文件，路径相对于该目录。模型路径相对于对应的服务器配置文件。也可直接指定模型包或使用 `--config`。Qwen4 配置对应 Qwen4-35B-A3B：40 层、隐藏维度 2048、256 个专家、每 token 选 8 个。引擎同时接受 Flash-Next 和 Qwen4-MoE 的宽度。该模型包的端到端 PPL 和 KLD 尚待测量。
+在终端运行 `basalt` 或 `basalt serve`，然后输入菜单中的编号或配置名称。无人值守启动可使用 `basalt serve --profile flash-next`。根目录中的 `adamant.json` 将名称映射到服务器配置文件，路径相对于该目录。模型路径相对于对应的服务器配置文件。也可直接指定模型包或使用 `--config`。Qwen4 配置对应 Qwen4-35B-A3B：40 层、隐藏维度 2048、256 个专家、每 token 选 8 个、上下文 262144。引擎同时接受 Flash-Next 和 Qwen4-MoE 的宽度。该模型包的端到端 PPL 和 KLD 尚待测量。
 
 多个模型共用一个服务器。请求的 `model` 字段选其中一个，同一时间只加载一个。换模型会结束一个引擎进程并启动下一个。
 

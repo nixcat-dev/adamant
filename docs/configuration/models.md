@@ -4,7 +4,7 @@
 
 ## Startup profiles
 
-Run `basalt` or `basalt serve` in a terminal and enter the displayed number or profile name. For unattended startup, use `basalt serve --profile flash-next`. The root `adamant.json` maps each name to a server config relative to the catalog. Model paths are relative to that server config. Direct pack and `--config` launches also work. The Qwen4 profile is Qwen4-35B-A3B: 40 layers, hidden size 2048, 256 experts, top 8. The engine also accepts Flash-Next and the Qwen4-MoE widths. End-to-end PPL and KLD for the Qwen4 pack are pending.
+Run `basalt` or `basalt serve` in a terminal and enter the displayed number or profile name. For unattended startup, use `basalt serve --profile flash-next`. The root `adamant.json` maps each name to a server config relative to the catalog. Model paths are relative to that server config. Direct pack and `--config` launches also work. The Qwen4 profile is Qwen4-35B-A3B: 40 layers, hidden size 2048, 256 experts, top 8, context 262144. The engine also accepts Flash-Next and the Qwen4-MoE widths. End-to-end PPL and KLD for the Qwen4 pack are pending.
 
 Several models share one server. A request's `model` field picks one, and one is loaded at a time. A swap ends one engine process
 and starts the next.
