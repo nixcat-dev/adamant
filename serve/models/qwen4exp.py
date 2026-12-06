@@ -11,6 +11,7 @@ class Qwen4Exp(Dialect):
     stop_texts = (IM_END, "<|endoftext|>")
     reasoning_close = "\n</think>\n\n"
     effort_turn = "<|im_start|>system\n{}<|im_end|>\n"
+    default_effort = "xhigh"                # an unset effort; this pack's template would otherwise say high
 
     def template(self, source):
         return frontend.ChatTemplate(source)
