@@ -26,6 +26,7 @@ struct Verifier::WindowRecorder {
     bool qsa(int64_t l, const LayerView& v, bool read_q8);
     bool post(int64_t l);
     bool head();
+    void read_residual(const kernels::FusedGrArgs* rows, int stamp_index);
     float* Rt(int t) const { return v_.R_ + (size_t) t * HC * N; }
     void stamp(int64_t l, int i) const {
         if (v_.prof_on_) kernels::gpu_stamp(v_.prof_, (int) (l * kProfPer + i), cs);
@@ -46,13 +47,13 @@ struct Verifier::WindowRecorder {
     const kernels::GrShapes gs{g.n_embd, g.hc, g.hc_lr};
     const uint64_t gdn_floats = (uint64_t) g.ssm_state_size * g.ssm_v_heads * g.ssm_state_size +
                                 (uint64_t) g.ssm_conv_channels * (g.ssm_d_conv - 1);
-    const int64_t HS = (int64_t) kernels::NG_HIST * kernels::NG_HC_DIM;
+    const int64_t HS = (int64_t) kernels::NG_HIST * g.hc_dim();
     const int64_t TS = (s.idx_block - 1) * ID;
     const bool ple_on = ss.ple.ready() && v_.ple_stage();
     const bool dm = v_.dm_ != nullptr && (!v_.batch_rec_ || v_.batch_dm_);   // the device-planned tail (one group)
     // each hyper-connection read (and the FFN read's router) as one kernel; the next read's w_norm is prefetched into
     // L2 at its end
-    const bool dec_hc = kernels::hc_fused_supported();
+    const bool dec_hc = N == 2560 && kernels::hc_fused_supported();
     // the dense chain's kernels (pdl.hpp) may start during the previous kernel's tail.  Only where that previous kernel
     // is one of them or another plain kernel; never with the profile's stamps.
     const bool pdl = v_.pdl_rec_ && !v_.prof_on_;

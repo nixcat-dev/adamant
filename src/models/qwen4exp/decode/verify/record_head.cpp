@@ -50,7 +50,7 @@ bool Verifier::WindowRecorder::head() {
                 h.eps = EPS; h.lo = v_.lo_; h.rs = v_.rs_; h.mixed = v_.head_mixed_; h.xn = v_.xn_;
                 hc_fused_read(h, cs);
             } else {
-                fused_gr_read_multi(fa, T, v_.xn_, cs);
+                read_residual(fa, -1);
             }
         } else {
             for (int t = 0; t < T; ++t) {

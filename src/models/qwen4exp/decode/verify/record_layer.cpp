@@ -32,6 +32,22 @@
 namespace basalt::core {
 using namespace verify_detail;
 
+void Verifier::WindowRecorder::read_residual(const kernels::FusedGrArgs* rows, int stamp_index) {
+    if (kernels::fused_gr_supported(N, HC, g.hc_lr)) {
+        kernels::fused_gr_read_multi(rows, T, v_.xn_, cs,
+                                    stamp_index >= 0 && v_.prof_on_ ? v_.prof_ : nullptr,
+                                    std::max(stamp_index, 0));
+        return;
+    }
+    for (int t = 0; t < T; ++t) {
+        const auto& row = rows[t];
+        if (row.apply)
+            kernels::gr_write(row.R, row.bo_prev, row.inj_prev, gs, row.R_out, cs);
+        kernels::gr_read(row.apply ? row.R_out : row.R, row.w_norm, row.w_down, row.w_up,
+                         row.w_inject, row.eps, gs, ss.block.gr, row.mixed, row.inject_out, cs);
+    }
+}
+
 // pre(l, group): up to the ring
 bool Verifier::WindowRecorder::pre(int64_t l) {
     using namespace basalt::kernels;
@@ -104,8 +120,7 @@ bool Verifier::WindowRecorder::pre(int64_t l) {
             a.eps = EPS; a.lo = v_.lo_ + t * g.hc_lr; a.rs = v_.rs_ + t * HC;
             a.inject_out = inj_out + t * HC; a.mixed = v_.mixed_ + t * N;
         }
-        fused_gr_read_multi(fa, n, v_.xn_, cs, v_.prof_on_ ? v_.prof_ : nullptr,
-                            (int) (l * kProfPer + (half == 0 ? 27 : 30)));
+        read_residual(fa, (int) (l * kProfPer + (half == 0 ? 27 : 30)));
     };
     auto hc_args = [&](int half, bool apply, float* inj_prev, float* inj_out) {
         HcFusedArgs h;

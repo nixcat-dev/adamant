@@ -5,12 +5,14 @@
 #include "context.hpp"
 #include "../../../program/generate/run.hpp"
 #include "models/qwen4exp/adapter.hpp"
+#include "models/qwen4exp/meta.hpp"
 
 namespace basalt::models::qwen4exp {
 
 int run_engine(Options& o, std::vector<program::GpuCard>& chosen_cards) {
     using namespace basalt::models::qwen4exp::generate;
     Context context;
+    core::ModelGeometry geometry;
     std::string& ppl_base = o.ppl_base;
     std::string& ppl_out = o.ppl_out;
     basalt::core::ModelSources srcs;
@@ -23,6 +25,10 @@ int run_engine(Options& o, std::vector<program::GpuCard>& chosen_cards) {
         basalt::core::model_sources(model_file, srcs);
         // the source tensors (embedding, PLE table, native projections, head) are served through the GGUF view of the file
         o.native_shards = {o.model};
+        const GgufFile metadata(o.model);
+        if (const auto error = validate_meta(metadata); !error.empty()) return fatal_start_error(error);
+        if (const auto error = geometry_from_meta(metadata, geometry); !error.empty()) return fatal_start_error(error);
+        select_shape(geometry);
         if (srcs.dense.empty() || srcs.dense_index.empty() || srcs.experts.empty() || srcs.experts_layout.empty() ||
             srcs.hc8.empty()) {
             return fatal_start_error(o.model + " lacks the dense, dense.index, experts, experts.layout or hc8 section");
@@ -64,10 +70,10 @@ int run_engine(Options& o, std::vector<program::GpuCard>& chosen_cards) {
     // nothing to choose, and no other card is touched)
     if (chosen_cards.size() >= 2) {
         basalt::program::MgModel mm;
-        mm.layers = 48;
+        mm.layers = (int) geometry.n_layers;
         mm.blob_bytes = 2760000;
-        mm.exchange_mib_per_token = 2560.0 * 4.0 / 10240.0;
-        mm.pairs = (int64_t) mm.layers * 512;
+        mm.exchange_mib_per_token = geometry.n_embd * 4.0 / 10240.0;
+        mm.pairs = (int64_t) mm.layers * geometry.n_expert;
         mm.blob_bytes = srcs.experts.bytes > 0 ? srcs.experts.bytes / (uint64_t) mm.pairs : mm.blob_bytes;
         mm.main_overhead = srcs.dense.bytes + (7ull << 29);
         mm.peer_overhead = 5ull << 28;
@@ -228,11 +234,10 @@ int run_engine(Options& o, std::vector<program::GpuCard>& chosen_cards) {
     // Where the experts live.  The model keeps every quantized tensor in its GGUF form, so its experts run in verify
     // windows only (--spec) and its dense projections, head and embedding come from the source tensors.
     {
-        const basalt::core::ModelGeometry g0;
         std::vector<uint8_t> text;
         bool layout_ok = basalt::core::read_range(srcs.experts_layout, text, err) &&
-                         basalt::kernels::cpu::expert_layout_load_text(std::string(text.begin(), text.end()), g0.n_layers,
-                                                                       g0.n_expert, err, g0.n_embd, g0.n_ff);
+                         basalt::kernels::cpu::expert_layout_load_text(std::string(text.begin(), text.end()), geometry.n_layers,
+                                                                       geometry.n_expert, err, geometry.n_embd, geometry.n_ff);
         if (!layout_ok) {
             return fatal_start_error(err);
         }
@@ -310,6 +315,7 @@ int run_engine(Options& o, std::vector<program::GpuCard>& chosen_cards) {
                              "(multi-token for the i-quant gate/up rows)",
                      !basalt::kernels::cpu::cpu_avx2_ok() ? "ggml-cpu vec_dot (no AVX2)" : "AVX-2");
 
+    context.g = &geometry;
     context.o = &o;
     context.ppl_base = &ppl_base;
     context.ppl_out = &ppl_out;

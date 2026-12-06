@@ -6,7 +6,8 @@
 namespace basalt::program::cli {
 
 void usage() {
-    basalt::log::raw("basalt serve --config FILE [--python PY] [server args...]\n"
+    basalt::log::raw("basalt serve [--profile NAME]\n"
+                 "basalt serve --config FILE [--python PY] [server args...]\n"
                  "basalt serve MODEL.basalt [--python PY] [server args...]\n"
                  "    runs the Python server (serve/) over this binary: the server reads its options and the engine flags\n"
                  "    from the config file and the command line (the model is the config's or MODEL.basalt, which stands\n"

@@ -9,6 +9,7 @@
 #include "basalt/core/host_plan.hpp"
 #include "basalt/core/peer_experts.hpp"
 #include "basalt/log.hpp"
+#include "models/qwen4exp/meta.hpp"
 #include <algorithm>
 #include <string>
 #include <thread>
@@ -61,9 +62,19 @@ bool Prefill::init(const core::WeightTable& wt, const core::ModelGeometry& g, co
     Impl& m = *impl_;
     m.wt = &wt; m.g = &g; m.ss = &ss; m.src = src; m.cache = cache; m.host_res = host_res;
     m.T = chunk; m.cs = (cudaStream_t) stream; m.stats = &stats_;
-    if (g.n_embd != N || g.hc != HC || g.hc_lr != LR || g.n_expert < 1 || ss.k != K) {
+    if (basalt::models::qwen4exp::shape_of(g) < 0) {
+        err = "prefill: geometry is not a built shape"; return false;
+    }
+    if (g.dense() || g.n_expert < 1) {
+        err = "prefill: a dense model has no expert path"; return false;
+    }
+    if (g.idx_key_dim != 128) {
+        err = "prefill: the indexer is built for a key width of 128"; return false;
+    }
+    if (g.hc != HC || ss.k != g.n_expert_used) {
         err = "prefill: geometry differs from the artifact's"; return false;
     }
+    sync_dims(g);
     cudaGetDevice(&m.device);
     if (stage_le_ < 0) stage_le_ = g.n_layers;
     if (stage_lb_ < 0 || stage_lb_ >= stage_le_ || stage_le_ > g.n_layers || (stage_le_ < g.n_layers) != (next_ != nullptr)) {

@@ -6,6 +6,7 @@ import json
 import math
 import os
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -42,7 +43,7 @@ def engine_flags_of(engine_bin: str) -> set[str] | None:
 def server_options(ap: argparse.ArgumentParser) -> dict:
     """{name: action} of the server's own options (names without the dashes), apart from --config and --help."""
     return {o[2:]: act for act in ap._actions for o in act.option_strings
-            if o.startswith("--") and o[2:] not in ("help", "config")}
+            if o.startswith("--") and o[2:] not in ("help", "config", "profile")}
 
 
 def grammar_words(known: set[str] | None) -> list[str]:
@@ -216,11 +217,49 @@ def load_config_file(path: str, ap: argparse.ArgumentParser) -> ConfigFile:
     return ConfigFile(server_argv, models)
 
 
+def profile_config(name: str | None, catalog: Path) -> str:
+    """Select a startup configuration relative to its catalog."""
+    try:
+        profiles = json.loads(catalog.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise ValueError(f"{catalog}: {e}") from None
+    if not isinstance(profiles, dict) or not profiles or not all(
+        key.strip() and isinstance(value, str) and value.strip() for key, value in profiles.items()
+    ):
+        raise ValueError(f"{catalog}: expected profile names mapped to config paths")
+    if name is None:
+        if not sys.stdin.isatty():
+            raise ValueError("choose a startup profile with --profile: " + ", ".join(profiles))
+        print("Available startup profiles:", file=sys.stderr)
+        choices = {str(i): key for i, key in enumerate(profiles, start=1)}
+        for number, key in choices.items():
+            print(f"  {number}. {key}", file=sys.stderr)
+        while True:
+            print("Choose a profile by number or name: ", end="", file=sys.stderr, flush=True)
+            line = sys.stdin.readline()
+            if not line:
+                raise ValueError("profile selection cancelled")
+            choice = line.strip()
+            name = choices.get(choice, choice)
+            if name in profiles:
+                break
+            print(f"Enter a number from 1 to {len(choices)} or a profile name.", file=sys.stderr)
+    if name not in profiles:
+        raise ValueError(f"unknown profile {name!r}; choose from " + ", ".join(profiles))
+    return str(catalog.parent / profiles[name])
+
+
 def model_settings(ap: argparse.ArgumentParser, cli: list[str], refused=None) -> list[tuple]:
     """parse_settings() for each model the server runs: the --config file's entries, else the command line's one.
     `refused(path, group)` says a model has no such engine flag; a top-level setting it refuses is left out of that model's
     words and named in `a.skipped`. With --config the command line's settings apply to every entry."""
     a_cli = ap.parse_known_args(cli)[0]
+    if a_cli.profile is not None and (a_cli.config or a_cli.model):
+        raise ValueError("--profile selects its own config and model")
+    if a_cli.profile is not None or (a_cli.engine_bin and not (a_cli.config or a_cli.model or a_cli.mock_engine)):
+        path = profile_config(a_cli.profile, ROOT / "adamant.json")
+        cli = [*cli, "--config", path]
+        a_cli.config = path
     if not a_cli.config:
         return [parse_settings(ap, cli)]
     given = [f for f, v in (("--model", a_cli.model), ("--alias", a_cli.alias)) if v]
@@ -501,6 +540,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--slot-full-context", action="store_true",
                     help="with --parallel, give every slot the whole --max-context instead of an equal part: N slots "
                          "cost N times the KV cache")
+    ap.add_argument("--profile", metavar="NAME", help="start the named config from adamant.json")
     ap.add_argument("--config", metavar="FILE",
                     help="a JSON file {\"server\": {...}, \"engine\": {...}, \"models\": [{\"model\": FILE, ...}]}: settings "
                          "named without the dashes. \"server\" holds what the server shares, \"engine\" what applies to "
